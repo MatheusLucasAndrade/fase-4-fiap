@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Any
 
 import torch
 from torch import nn
 
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("LSTMModel")
+
 
 class LSTMRegressor(nn.Module):
-                                                            
 
     def __init__(
         self,
@@ -37,6 +41,7 @@ class LSTMRegressor(nn.Module):
 
 
 def build_lstm_model(model_kwargs: dict[str, Any]) -> LSTMRegressor:
+    logger.info("construtor LSTM chamado", status=HTTPStatus.OK)
     return LSTMRegressor(
         input_size=int(model_kwargs["input_size"]),
         hidden_size=int(model_kwargs["hidden_size"]),

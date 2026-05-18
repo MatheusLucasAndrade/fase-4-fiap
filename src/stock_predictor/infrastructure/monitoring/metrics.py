@@ -4,8 +4,13 @@ import os
 import resource
 import threading
 from collections import defaultdict
+from http import HTTPStatus
 from time import process_time
 from typing import Any
+
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("Metrics")
 
 _lock = threading.Lock()
 _request_count = 0
@@ -23,9 +28,11 @@ def record_request(
         _total_duration_ms += duration_ms
         _status_counts[str(status_code)] += 1
         _path_counts[path] += 1
+    logger.info("requisição registrada", status=HTTPStatus.OK)
 
 
 def snapshot_metrics() -> dict[str, Any]:
+    logger.info("snapshot de métricas solicitado", status=HTTPStatus.OK)
     with _lock:
         request_count = _request_count
         total_duration_ms = _total_duration_ms

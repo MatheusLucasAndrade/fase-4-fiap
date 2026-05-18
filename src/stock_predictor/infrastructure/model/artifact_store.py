@@ -13,8 +13,13 @@ try:
 except Exception:
     torch = None
 
+from http import HTTPStatus
+
 from stock_predictor.domain.entities import LoadedModelArtifact, ModelArtifact
 from stock_predictor.exceptions import ModelNotFoundError
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("ArtifactStore")
 
 
 class TorchArtifactStore:
@@ -31,6 +36,7 @@ class TorchArtifactStore:
         self._root_dir.mkdir(parents=True, exist_ok=True)
 
     def save(self, model: Any, scaler: Any, metadata: dict[str, Any]) -> ModelArtifact:
+        logger.info("salvando artefato", status=HTTPStatus.OK)
 
         now = datetime.now(timezone.utc)
         timestamp = now.strftime("%Y%m%dT%H%M%S") + f"_{now.microsecond:06d}Z"
@@ -64,7 +70,9 @@ class TorchArtifactStore:
             json.dumps(metadata_to_store, indent=2, default=str), encoding="utf-8"
         )
 
-        self._cleanup_old_artifacts(model_name)
+        deleted = self._cleanup_old_artifacts(model_name)
+
+        logger.info("artefato salvo", status=HTTPStatus.OK)
 
         return ModelArtifact(
             model_path=str(model_path),
@@ -79,6 +87,10 @@ class TorchArtifactStore:
             key=lambda path: path.name,
         )
         if not metadata_files:
+            logger.warning(
+                f"nenhum artefato encontrado para {model_name}",
+                status=HTTPStatus.NOT_FOUND,
+            )
             raise ModelNotFoundError(model_name)
 
         metadata_path = metadata_files[-1]
@@ -96,6 +108,9 @@ class TorchArtifactStore:
             model = joblib.load(model_path)
         scaler = joblib.load(scaler_path)
 
+        logger.info(
+            f"carregado artefato mais recente para {model_name}", status=HTTPStatus.OK
+        )
         return LoadedModelArtifact(model=model, scaler=scaler, metadata=metadata)
 
     def list_artifacts(self, model_name: str) -> list[dict[str, Any]]:
@@ -110,11 +125,17 @@ class TorchArtifactStore:
                 result.append(data)
             except Exception:
                 continue
+        logger.info(
+            f"listados {len(result)} artefatos para {model_name}", status=HTTPStatus.OK
+        )
         return result
 
     def load_by_stem(self, stem: str) -> LoadedModelArtifact:
         json_files = list(self._root_dir.glob(f"{stem}.json"))
         if not json_files:
+            logger.warning(
+                f"artefato não encontrado para stem={stem}", status=HTTPStatus.NOT_FOUND
+            )
             raise ModelNotFoundError(stem)
         metadata = json.loads(json_files[0].read_text(encoding="utf-8"))
         model_type = metadata.get("model_type", "torch")
@@ -128,14 +149,20 @@ class TorchArtifactStore:
         else:
             model = joblib.load(model_path)
         scaler = joblib.load(scaler_path)
+        logger.info(f"artefato carregado para stem={stem}", status=HTTPStatus.OK)
         return LoadedModelArtifact(model=model, scaler=scaler, metadata=metadata)
 
     def metadata_by_stem(self, stem: str) -> dict[str, Any]:
 
         json_files = list(self._root_dir.glob(f"{stem}.json"))
         if not json_files:
+            logger.warning(
+                f"metadata não encontrada para stem={stem}", status=HTTPStatus.NOT_FOUND
+            )
             raise ModelNotFoundError(stem)
-        return json.loads(json_files[0].read_text(encoding="utf-8"))
+        metadata = json.loads(json_files[0].read_text(encoding="utf-8"))
+        logger.info(f"metadata recuperada para stem={stem}", status=HTTPStatus.OK)
+        return metadata
 
     def _cleanup_old_artifacts(self, model_name: str) -> int:
 
@@ -167,6 +194,11 @@ class TorchArtifactStore:
             except Exception:
                 continue
 
+        if deleted_count:
+            logger.info(
+                f"limpeza removeu {deleted_count} artefatos antigos para {model_name}",
+                status=HTTPStatus.OK,
+            )
         return deleted_count
 
     def tag_artifact(self, stem: str, tag: str) -> bool:
@@ -185,6 +217,7 @@ class TorchArtifactStore:
         metadata_file.write_text(
             json.dumps(metadata, indent=2, default=str), encoding="utf-8"
         )
+        logger.info(f"artefato rotulado stem={stem} tag={tag}", status=HTTPStatus.OK)
         return True
 
     def get_artifacts_by_tag(self, model_name: str, tag: str) -> list[dict[str, Any]]:
@@ -220,6 +253,11 @@ class TorchArtifactStore:
             except Exception:
                 continue
 
+        if deleted_count:
+            logger.info(
+                f"limpeza completa removeu {deleted_count} artefatos para {model_name}",
+                status=HTTPStatus.OK,
+            )
         return deleted_count
 
     def _resolve_artifact_path(self, path_value: str) -> Path:

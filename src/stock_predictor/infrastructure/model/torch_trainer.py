@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Any, Callable
 
 import numpy as np
@@ -17,6 +18,9 @@ from stock_predictor.domain.metrics import (
     compute_forecast_metrics,
     compute_return_price_metrics,
 )
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("TorchTrainer")
 
 
 class TorchLSTMTrainer:
@@ -30,115 +34,127 @@ class TorchLSTMTrainer:
         config: TimeSeriesConfig,
         inverse_transform_target: Any,
     ) -> TrainingReport:
-        self._set_seed(config.random_seed)
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        model_kwargs = {
-            "input_size": len(dataset.feature_columns),
-            "hidden_size": config.hidden_size,
-            "num_layers": config.num_layers,
-            "dropout": config.dropout,
-        }
-        model = self._model_factory(model_kwargs).to(device)
-        optimizer = torch.optim.AdamW(
-            model.parameters(),
-            lr=config.learning_rate,
-            weight_decay=config.weight_decay,
-        )
-        criterion = self._build_loss(dataset, config, device)
-
-        train_loader = self._build_loader(
-            dataset.x_train, dataset.y_train, config.batch_size, shuffle=True
-        )
-        val_loader = self._build_loader(
-            dataset.x_val, dataset.y_val, config.batch_size, shuffle=False
-        )
-
-        history: list[dict[str, float]] = []
-        best_state: dict[str, Any] | None = None
-        best_val_loss = float("inf")
-        patience_counter = 0
-
-        for epoch in range(config.epochs):
-            train_loss = self._run_epoch(
-                model,
-                train_loader,
-                criterion,
-                optimizer,
-                device,
-                train=True,
-                gradient_clip=config.gradient_clip,
+        logger.info("treinamento do TorchTrainer iniciado", status=HTTPStatus.OK)
+        try:
+            self._set_seed(config.random_seed)
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            model_kwargs = {
+                "input_size": len(dataset.feature_columns),
+                "hidden_size": config.hidden_size,
+                "num_layers": config.num_layers,
+                "dropout": config.dropout,
+            }
+            model = self._model_factory(model_kwargs).to(device)
+            optimizer = torch.optim.AdamW(
+                model.parameters(),
+                lr=config.learning_rate,
+                weight_decay=config.weight_decay,
             )
-            val_loss = self._run_epoch(
-                model,
-                val_loader,
-                criterion,
-                optimizer,
-                device,
-                train=False,
-                gradient_clip=config.gradient_clip,
+            criterion = self._build_loss(dataset, config, device)
+
+            train_loader = self._build_loader(
+                dataset.x_train, dataset.y_train, config.batch_size, shuffle=True
             )
-            history.append(
-                {
-                    "epoch": float(epoch + 1),
-                    "train_loss": train_loss,
-                    "val_loss": val_loss,
-                }
+            val_loader = self._build_loader(
+                dataset.x_val, dataset.y_val, config.batch_size, shuffle=False
             )
 
-            if val_loss < best_val_loss:
-                best_val_loss = val_loss
-                best_state = {
-                    key: value.detach().cpu().clone()
-                    for key, value in model.state_dict().items()
-                }
-                patience_counter = 0
-            else:
-                patience_counter += 1
+            history: list[dict[str, float]] = []
+            best_state: dict[str, Any] | None = None
+            best_val_loss = float("inf")
+            patience_counter = 0
 
-            if patience_counter >= config.patience:
-                break
-
-        if best_state is not None:
-            model.load_state_dict(best_state)
-
-        test_predictions_scaled = self._predict(model, dataset.x_test, device)
-        target_values_scaled = dataset.y_test.reshape(-1, 1)
-
-        predicted_values = inverse_transform_target(
-            test_predictions_scaled,
-            dataset.scaler,
-            dataset.feature_columns,
-            dataset.target_column,
-        )
-        target_values = inverse_transform_target(
-            target_values_scaled,
-            dataset.scaler,
-            dataset.feature_columns,
-            dataset.target_column,
-        )
-
-        metrics = compute_forecast_metrics(
-            target_values,
-            predicted_values,
-            target_mode=config.target_mode,
-        )
-        if config.target_mode == "return":
-            previous_prices = self._previous_prices(dataset.x_test, dataset)
-            metrics.update(
-                compute_return_price_metrics(
-                    previous_prices, target_values, predicted_values
+            for epoch in range(config.epochs):
+                train_loss = self._run_epoch(
+                    model,
+                    train_loader,
+                    criterion,
+                    optimizer,
+                    device,
+                    train=True,
+                    gradient_clip=config.gradient_clip,
                 )
-            )
-        model = model.to("cpu")
+                val_loss = self._run_epoch(
+                    model,
+                    val_loader,
+                    criterion,
+                    optimizer,
+                    device,
+                    train=False,
+                    gradient_clip=config.gradient_clip,
+                )
+                history.append(
+                    {
+                        "epoch": float(epoch + 1),
+                        "train_loss": train_loss,
+                        "val_loss": val_loss,
+                    }
+                )
 
-        return TrainingReport(
-            model=model,
-            model_kwargs=model_kwargs,
-            history=history,
-            metrics=metrics,
-            predicted_values=[float(value) for value in predicted_values.reshape(-1)],
-            target_values=[float(value) for value in target_values.reshape(-1)],
-        )
+                if val_loss < best_val_loss:
+                    best_val_loss = val_loss
+                    best_state = {
+                        key: value.detach().cpu().clone()
+                        for key, value in model.state_dict().items()
+                    }
+                    patience_counter = 0
+                else:
+                    patience_counter += 1
+
+                if patience_counter >= config.patience:
+                    break
+
+                if best_state is not None:
+                    model.load_state_dict(best_state)
+
+            test_predictions_scaled = self._predict(model, dataset.x_test, device)
+            target_values_scaled = dataset.y_test.reshape(-1, 1)
+
+            predicted_values = inverse_transform_target(
+                test_predictions_scaled,
+                dataset.scaler,
+                dataset.feature_columns,
+                dataset.target_column,
+            )
+            target_values = inverse_transform_target(
+                target_values_scaled,
+                dataset.scaler,
+                dataset.feature_columns,
+                dataset.target_column,
+            )
+
+            metrics = compute_forecast_metrics(
+                target_values,
+                predicted_values,
+                target_mode=config.target_mode,
+            )
+            if config.target_mode == "return":
+                previous_prices = self._previous_prices(dataset.x_test, dataset)
+                metrics.update(
+                    compute_return_price_metrics(
+                        previous_prices, target_values, predicted_values
+                    )
+                )
+            model = model.to("cpu")
+
+            logger.info("treinamento do TorchTrainer concluído", status=HTTPStatus.OK)
+
+            return TrainingReport(
+                model=model,
+                model_kwargs=model_kwargs,
+                history=history,
+                metrics=metrics,
+                predicted_values=[
+                    float(value) for value in predicted_values.reshape(-1)
+                ],
+                target_values=[float(value) for value in target_values.reshape(-1)],
+            )
+        except Exception as exc:  # pragma: no cover - surface via logs
+            logger.exception(
+                f"treinamento do TorchTrainer falhou: {exc}",
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+            raise
 
     def _build_loader(
         self, features: np.ndarray, targets: np.ndarray, batch_size: int, shuffle: bool

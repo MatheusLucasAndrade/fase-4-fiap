@@ -13,19 +13,19 @@ class StockPredictorError(Exception):
 
 class DataFetchError(StockPredictorError):
 
-    def __init__(self, message: str = "Failed to fetch market data"):
+    def __init__(self, message: str = "Falha ao buscar dados de mercado"):
         super().__init__(message, error_code="DATA_FETCH_ERROR")
 
 
 class ValidationError(StockPredictorError):
 
-    def __init__(self, message: str = "Validation failed"):
+    def __init__(self, message: str = "Validação falhou"):
         super().__init__(message, error_code="VALIDATION_ERROR")
 
 
 class InsufficientDataError(StockPredictorError):
 
-    def __init__(self, message: str = "Insufficient data"):
+    def __init__(self, message: str = "Dados insuficientes"):
         super().__init__(message, error_code="INSUFFICIENT_DATA")
 
 
@@ -38,11 +38,11 @@ class ModelNotFoundError(StockPredictorError):
 
 class TrainingError(StockPredictorError):
 
-    def __init__(self, message: str = "Training failed"):
+    def __init__(self, message: str = "Treinamento falhou"):
         super().__init__(message, error_code="TRAINING_ERROR")
 
 
 class PreprocessingError(StockPredictorError):
 
-    def __init__(self, message: str = "Preprocessing failed"):
+    def __init__(self, message: str = "Pré-processamento falhou"):
         super().__init__(message, error_code="PREPROCESSING_ERROR")

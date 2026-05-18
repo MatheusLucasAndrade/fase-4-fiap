@@ -12,6 +12,8 @@ try:
 except Exception:
     torch = None
 
+from http import HTTPStatus
+
 from stock_predictor.application.dto import PredictPriceCommand
 from stock_predictor.domain.entities import PredictionResult
 from stock_predictor.domain.ports import (
@@ -19,6 +21,9 @@ from stock_predictor.domain.ports import (
     ModelArtifactStorePort,
     TimeSeriesPreprocessorPort,
 )
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("PredictUseCase")
 
 
 class PredictPriceUseCase:
@@ -35,6 +40,7 @@ class PredictPriceUseCase:
 
     def execute(self, command: PredictPriceCommand) -> PredictionResult:
         start = perf_counter()
+        logger.info("execução de previsão iniciada", status=HTTPStatus.OK)
         artifact = self._artifact_store.load_latest(command.model_name)
         lookback = command.lookback or int(artifact.metadata["lookback"])
         target_mode = str(artifact.metadata.get("target_mode", "price"))
@@ -102,6 +108,8 @@ class PredictPriceUseCase:
         else:
             predicted_value = float(predicted_values[0])
         latency_ms = (perf_counter() - start) * 1000.0
+
+        logger.info("previsão concluída", status=HTTPStatus.OK)
 
         return PredictionResult(
             predicted_close=predicted_value,

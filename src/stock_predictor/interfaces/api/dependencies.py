@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from http import HTTPStatus
+
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("Dependencies")
 
 from stock_predictor.application.use_cases.predict_price import PredictPriceUseCase
 from stock_predictor.application.use_cases.train_model import TrainModelUseCase
@@ -17,11 +22,13 @@ from stock_predictor.infrastructure.preprocessing.time_series_preprocessor impor
 
 @lru_cache(maxsize=1)
 def get_market_data_adapter() -> YFinanceMarketDataAdapter:
+    logger.info("adaptador de dados de mercado criado", status=HTTPStatus.OK)
     return YFinanceMarketDataAdapter()
 
 
 @lru_cache(maxsize=1)
 def get_preprocessor() -> TimeSeriesPreprocessor:
+    logger.info("preprocessador criado", status=HTTPStatus.OK)
     return TimeSeriesPreprocessor()
 
 
@@ -37,6 +44,7 @@ def get_artifact_store() -> TorchArtifactStore:
             raise RuntimeError("Torch model factory unavailable in this environment")
 
     settings = get_settings()
+    logger.info("repositório de artefatos criado", status=HTTPStatus.OK)
     return TorchArtifactStore(
         settings.model_dir,
         build_lstm_model,
@@ -51,15 +59,21 @@ def get_trainer():
         from stock_predictor.infrastructure.model.lstm_model import build_lstm_model
         from stock_predictor.infrastructure.model.torch_trainer import TorchLSTMTrainer
 
+        logger.info("usando TorchLSTMTrainer", status=HTTPStatus.OK)
         return TorchLSTMTrainer(build_lstm_model)
     except Exception:
         from stock_predictor.infrastructure.model.simple_trainer import NumpyTrainer
 
+        logger.warning(
+            "Torch trainer indisponível, usando NumpyTrainer como fallback",
+            status=HTTPStatus.OK,
+        )
         return NumpyTrainer()
 
 
 def get_train_use_case() -> TrainModelUseCase:
     settings = get_settings()
+    logger.info("use case de treinamento criado", status=HTTPStatus.OK)
     return TrainModelUseCase(
         market_data_port=get_market_data_adapter(),
         preprocessor=get_preprocessor(),
@@ -70,6 +84,7 @@ def get_train_use_case() -> TrainModelUseCase:
 
 
 def get_predict_use_case() -> PredictPriceUseCase:
+    logger.info("use case de previsão criado", status=HTTPStatus.OK)
     return PredictPriceUseCase(
         market_data_port=get_market_data_adapter(),
         preprocessor=get_preprocessor(),

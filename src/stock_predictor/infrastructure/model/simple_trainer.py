@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Any
 
 import numpy as np
@@ -13,6 +14,9 @@ from stock_predictor.domain.metrics import (
     compute_forecast_metrics,
     compute_return_price_metrics,
 )
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("SimpleTrainer")
 
 
 class MeanPredictor:
@@ -34,6 +38,7 @@ class NumpyTrainer:
         config: TimeSeriesConfig,
         inverse_transform_target: Any,
     ) -> TrainingReport:
+        logger.info("treinamento do SimpleTrainer iniciado", status=HTTPStatus.OK)
 
         if dataset.y_train.size == 0:
             mean_scaled = 0.0
@@ -68,6 +73,8 @@ class NumpyTrainer:
             )
 
         history = [{"epoch": 1.0, "train_loss": 0.0, "val_loss": 0.0}]
+
+        logger.info("treinamento do SimpleTrainer concluído", status=HTTPStatus.OK)
 
         return TrainingReport(
             model=model,

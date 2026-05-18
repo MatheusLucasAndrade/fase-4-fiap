@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Any, Iterable
 
 import numpy as np
@@ -9,6 +10,9 @@ from sklearn.preprocessing import MinMaxScaler
 
 from stock_predictor.domain.entities import PreparedDataset
 from stock_predictor.exceptions import InsufficientDataError, ValidationError
+from stock_predictor.infrastructure.monitoring.logging import get_logger
+
+logger = get_logger("Preprocessor")
 
 
 class TimeSeriesPreprocessor:
@@ -23,6 +27,7 @@ class TimeSeriesPreprocessor:
         feature_set: str,
         target_mode: str,
     ) -> PreparedDataset:
+        logger.info("preprocessador: fit_transform iniciado", status=HTTPStatus.OK)
         cleaned = self._clean_frame(frame)
         base_column = "Close" if "Close" in cleaned.columns else target_column
         if feature_set == "technical" or target_mode == "return":
@@ -59,6 +64,8 @@ class TimeSeriesPreprocessor:
             val_cut,
         )
 
+        logger.info("preprocessador: fit_transform concluído", status=HTTPStatus.OK)
+
         return PreparedDataset(
             x_train=x_train,
             y_train=y_train,
@@ -80,18 +87,34 @@ class TimeSeriesPreprocessor:
         feature_columns: tuple[str, ...],
         target_column: str,
     ) -> np.ndarray:
-        cleaned = self._clean_frame(frame)
-        if any(column not in cleaned.columns for column in feature_columns):
-            base_column = "Close" if "Close" in cleaned.columns else target_column
-            cleaned = self._add_technical_features(cleaned, base_column)
-            cleaned = cleaned.dropna()
-        aligned = self._align_for_features(cleaned, feature_columns, target_column)
-        if len(aligned) < lookback:
-            raise InsufficientDataError("Not enough rows to build an inference window.")
+        logger.info(
+            "preprocessador: prepare_inference_window iniciado", status=HTTPStatus.OK
+        )
+        try:
+            cleaned = self._clean_frame(frame)
+            if any(column not in cleaned.columns for column in feature_columns):
+                base_column = "Close" if "Close" in cleaned.columns else target_column
+                cleaned = self._add_technical_features(cleaned, base_column)
+                cleaned = cleaned.dropna()
+            aligned = self._align_for_features(cleaned, feature_columns, target_column)
+            if len(aligned) < lookback:
+                raise InsufficientDataError(
+                    "Not enough rows to build an inference window."
+                )
 
-        values = aligned.loc[:, feature_columns].to_numpy(dtype=np.float32)
-        scaled = scaler.transform(values).astype(np.float32)
-        return scaled[-lookback:].reshape(1, lookback, len(feature_columns))
+            values = aligned.loc[:, feature_columns].to_numpy(dtype=np.float32)
+            scaled = scaler.transform(values).astype(np.float32)
+            logger.info(
+                "preprocessador: prepare_inference_window concluído",
+                status=HTTPStatus.OK,
+            )
+            return scaled[-lookback:].reshape(1, lookback, len(feature_columns))
+        except Exception:
+            logger.exception(
+                "preprocessador: prepare_inference_window falhou",
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+            raise
 
     def inverse_transform_target(
         self,
@@ -100,12 +123,28 @@ class TimeSeriesPreprocessor:
         feature_columns: tuple[str, ...],
         target_column: str,
     ) -> np.ndarray:
-        values_array = np.asarray(values, dtype=np.float32).reshape(-1)
-        restored = np.zeros((len(values_array), len(feature_columns)), dtype=np.float32)
-        target_index = feature_columns.index(target_column)
-        restored[:, target_index] = values_array
-        inverse = scaler.inverse_transform(restored)
-        return inverse[:, target_index]
+        logger.info(
+            "preprocessador: inverse_transform_target iniciado", status=HTTPStatus.OK
+        )
+        try:
+            values_array = np.asarray(values, dtype=np.float32).reshape(-1)
+            restored = np.zeros(
+                (len(values_array), len(feature_columns)), dtype=np.float32
+            )
+            target_index = feature_columns.index(target_column)
+            restored[:, target_index] = values_array
+            inverse = scaler.inverse_transform(restored)
+            logger.info(
+                "preprocessador: inverse_transform_target concluído",
+                status=HTTPStatus.OK,
+            )
+            return inverse[:, target_index]
+        except Exception:
+            logger.exception(
+                "preprocessador: inverse_transform_target falhou",
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+            raise
 
     def prepare_scaled_series(
         self,
@@ -114,14 +153,27 @@ class TimeSeriesPreprocessor:
         feature_columns: tuple[str, ...],
         target_column: str,
     ) -> np.ndarray:
-        cleaned = self._clean_frame(frame)
-        if any(column not in cleaned.columns for column in feature_columns):
-            base_column = "Close" if "Close" in cleaned.columns else target_column
-            cleaned = self._add_technical_features(cleaned, base_column)
-            cleaned = cleaned.dropna()
-        aligned = self._align_for_features(cleaned, feature_columns, target_column)
-        values = aligned.loc[:, feature_columns].to_numpy(dtype=np.float32)
-        return scaler.transform(values).astype(np.float32)
+        logger.info(
+            "preprocessador: prepare_scaled_series iniciado", status=HTTPStatus.OK
+        )
+        try:
+            cleaned = self._clean_frame(frame)
+            if any(column not in cleaned.columns for column in feature_columns):
+                base_column = "Close" if "Close" in cleaned.columns else target_column
+                cleaned = self._add_technical_features(cleaned, base_column)
+                cleaned = cleaned.dropna()
+            aligned = self._align_for_features(cleaned, feature_columns, target_column)
+            values = aligned.loc[:, feature_columns].to_numpy(dtype=np.float32)
+            logger.info(
+                "preprocessador: prepare_scaled_series concluído", status=HTTPStatus.OK
+            )
+            return scaler.transform(values).astype(np.float32)
+        except Exception:
+            logger.exception(
+                "preprocessador: prepare_scaled_series falhou",
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+            raise
 
     def _clean_frame(self, frame: Any) -> pd.DataFrame:
         cleaned = pd.DataFrame(frame).copy()

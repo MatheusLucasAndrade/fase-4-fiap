@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,10 @@ from stock_predictor.domain.ports import (
     ModelTrainerPort,
     TimeSeriesPreprocessorPort,
 )
+from stock_predictor.infrastructure.monitoring.logging import get_logger
 from stock_predictor.infrastructure.visualization import plot_predictions
+
+logger = get_logger("TrainUseCase")
 
 
 class TrainModelUseCase:
@@ -39,6 +43,7 @@ class TrainModelUseCase:
         self._plot_dir = plot_dir
 
     def execute(self, command: TrainModelCommand) -> TrainModelResult:
+        logger.info("execução de treinamento iniciada", status=HTTPStatus.OK)
         history = self._market_data_port.fetch_history(
             ticker=command.config.ticker,
             start_date=command.config.start_date,
@@ -102,6 +107,8 @@ class TrainModelUseCase:
 
         plot_path = self._plot_dir / f"{command.config.model_name}_predictions.png"
         plot_predictions(report.target_values, report.predicted_values, plot_path)
+
+        logger.info("treinamento concluído", status=HTTPStatus.OK)
 
         return TrainModelResult(
             artifact=artifact,

@@ -30,7 +30,7 @@ class RequestTimingMiddleware(BaseHTTPMiddleware):
         except ValueError:
             status = HTTPStatus.OK
         logger.info(
-            "request method=%s path=%s status=%s duration_ms=%.2f"
+            "método=%s caminho=%s status=%s duração_ms=%.2f"
             % (request.method, request.url.path, response.status_code, elapsed_ms),
             status=status,
             request_id=request_id,
